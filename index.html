@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NoomiClone Online</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body { background: #090d16; color: #f8fafc; font-family: system-ui, sans-serif; overflow: hidden; width: 100vw; height: 100dvh; }
+    #menu { position: fixed; inset: 0; background: radial-gradient(circle at top, #1e293b, #090d16); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; z-index: 30; padding: 16px; text-align: center; }
+    #menu h1 { font-size: 1.9rem; color: #38bdf8; }
+    .skins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; max-width: 340px; }
+    .skin-card { background: #1e293b; border: 2px solid #334155; border-radius: 12px; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 0.75rem; font-weight: 700; }
+    .skin-card.active { border-color: #38bdf8; background: #0f172a; }
+    .dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; }
+    .m-btn { width: 100%; max-width: 340px; padding: 13px; border: none; border-radius: 12px; font-size: 0.95rem; font-weight: 800; background: #38bdf8; color: #090d16; }
+    .m-btn.online { background: #f59e0b; }
+    #linkBox { display: none; flex-direction: column; gap: 8px; width: 100%; max-width: 340px; background: #1e293b; padding: 10px; border-radius: 12px; border: 1px solid #334155; }
+    #linkBox input { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid #475569; background: #090d16; color: #fff; font-size: 0.78rem; }
+    #netMsg { font-size: 0.8rem; color: #fbbf24; line-height: 1.3; }
+    #hud { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; z-index: 10; pointer-events: none; font-weight: 800; }
+    .tag { background: rgba(15,23,42,0.8); padding: 5px 10px; border-radius: 10px; border: 1px solid #334155; font-size: 0.85rem; }
+    #menuOpen { pointer-events: auto; background: #334155; color: #fff; border: none; padding: 6px 10px; border-radius: 8px; font-weight: 700; font-size: 0.8rem; }
+    canvas { width: 100%; height: 100%; display: block; }
+    #pad { position: fixed; bottom: 14px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: flex-end; z-index: 20; pointer-events: none; gap: 6px; }
+    .grp { display: flex; gap: 6px; pointer-events: auto; }
+    .btn { width: 58px; height: 62px; border-radius: 14px; background: rgba(30,41,59,0.85); border: 2px solid #475569; color: #fff; font-size: 0.75rem; font-weight: 800; display: flex; align-items: center; justify-content: center; text-align: center; touch-action: manipulation; }
+    .btn:active { background: #38bdf8; color: #000; }
+    .btn.slow { background: rgba(14,165,233,0.85); border-color: #bae6fd; width: 56px; }
+    .btn.tuck { background: rgba(139,92,246,0.85); border-color: #c4b5fd; width: 64px; }
+    .btn.act { background: rgba(245,158,11,0.92); border-color: #fef08a; color: #090d16; width: 72px; height: 70px; }
+  </style>
+</head>
+<body>
+  <div id="menu">
+    <h1>NOOMI CLONE</h1>
+    <div style="font-size:0.82rem;color:#94a3b8">Выбери скин:</div>
+    <div class="skins" id="skinList"></div>
+    <button class="m-btn" id="playSolo">ИГРАТЬ СОЛО</button>
+    <button class="m-btn online" id="openOnline">ОНЛАЙН ПО ССЫЛКЕ (1v1)</button>
+    <div id="linkBox">
+      <div id="netMsg">Подключаем сеть...</div>
+      <input id="shareUrl" readonly value="Ожидание..." />
+      <button class="m-btn" id="copyBtn" style="padding:10px;font-size:0.82rem">СКОПИРОВАТЬ ССЫЛКУ</button>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="tag" style="color:#38bdf8">Я: <span id="s1">0</span></div>
+    <div class="tag" id="comboTag" style="color:#facc15;display:none">САЛЬТО x1</div>
+    <div class="tag" id="p2Tag" style="color:#f43f5e;display:none">Друг: <span id="s2">0</span></div>
+    <button id="menuOpen">МЕНЮ</button>
+  </div>
+
+  <canvas id="c"></canvas>
+
+  <div id="pad">
+    <div class="grp">
+      <div class="btn" data-k="l">МАХ<br>◀</div>
+      <div class="btn" data-k="r">МАХ<br>▶</div>
+    </div>
+    <div class="grp">
+      <div class="btn slow" data-k="s">СЛОУ<br>МО</div>
+      <div class="btn tuck" data-k="t">САЛЬТО</div>
+      <div class="btn act" data-k="j">ПРЫЖОК/<br>ХВАТ</div>
+    </div>
+  </div>
+
+  <script>
+    const cvs = document.getElementById('c'), ctx = cvs.getContext('2d');
+    const menu = document.getElementById('menu'), linkBox = document.getElementById('linkBox');
+    const netMsg = document.getElementById('netMsg'), shareUrl = document.getElementById('shareUrl');
+    const room = new URLSearchParams(location.search).get('r'), guest = !!room;
+
+    const SKINS = [
+      { id: 0, name: 'Неон', body: '#38bdf8', head: '#bae6fd', band: '#0284c7' },
+      { id: 1, name: 'Ниндзя', body: '#1e293b', head: '#f8fafc', band: '#ef4444' },
+      { id: 2, name: 'Золото', body: '#facc15', head: '#fef08a', band: '#b45309' },
+      { id: 3, name: 'Огонь', body: '#f43f5e', head: '#fecdd3', band: '#fb923c' }
+    ];
+    let mySkin = Number(localStorage.getItem('noomiSkin') || 0);
+
+    const skinList = document.getElementById('skinList');
+    SKINS.forEach(sk => {
+      const el = document.createElement('div');
+      el.className = 'skin-card' + (sk.id === mySkin ? ' active' : '');
+      el.innerHTML = `<div class="dot" style="background:${sk.body};border-color:${sk.band}"></div><span>${sk.name}</span>`;
+      el.onclick = () => {
+        mySkin = sk.id; localStorage.setItem('noomiSkin', mySkin);
+        document.querySelectorAll('.skin-card').forEach((c, i) => c.classList.toggle('active', i === mySkin));
+        if (guest) st.p2.skin = mySkin; else st.p1.skin = mySkin;
+      };
+      skinList.appendChild(el);
+    });
+
+    function resize() { cvs.width = innerWidth; cvs.height = innerHeight; }
+    resize(); addEventListener('resize', resize);
+
+    const bars = Array.from({ length: 45 }, (_, i) => ({ x: 110 + i * 195, y: 170 + Math.sin(i * 1.35) * 60 }));
+    function newGym(idx, skinId) {
+      const b = bars[idx];
+      return { bar: idx, ang: 0.35, aVel: 0, x: b.x, y: b.y + 46, vx: 0, vy: 0, rot: 0, spin: 0, flips: 0, tuck: 0, score: 0, cd: 0, skin: skinId };
+    }
+
+    const st = { p1: newGym(0, mySkin), p2: newGym(0, 3), online: false };
+    const my = { l: 0, r: 0, t: 0, s: 0, j: 0, jp: 0, skin: mySkin };
+    const op = { l: 0, r: 0, t: 0, s: 0, j: 0, jp: 0, skin: 3 };
+    let conn = null, peer = null;
+
+    document.getElementById('playSolo').onclick = () => { st.p1.skin = mySkin; menu.style.display = 'none'; };
+    document.getElementById('menuOpen').onclick = () => { menu.style.display = 'flex'; };
+    document.getElementById('openOnline').onclick = () => { linkBox.style.display = 'flex'; loadNet(); };
+    document.getElementById('copyBtn').onclick = () => {
+      shareUrl.select(); navigator.clipboard?.writeText(shareUrl.value);
+      document.getElementById('copyBtn').textContent = 'СКОПИРОВАНО!';
+    };
+
+    function loadNet() {
+      if (peer) return;
+      if (location.hostname === 'localhost' || location.protocol === 'file:') {
+        netMsg.textContent = 'Вы в локальном редакторе. Залейте index.html на tiiny.host и откройте в Safari — тогда появится ссылка.';
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = 'https://unpkg.com';
+      s.onload = () => {
+        peer = new Peer();
+        peer.on('open', id => {
+          if (!guest) {
+            shareUrl.value = location.origin + location.pathname + '?r=' + id;
+            netMsg.textContent = 'Отправь ссылку другу — игра запустится сама!';
+          } else {
+            netMsg.textContent = 'Подключаемся...';
+            conn = peer.connect(room); bindConn();
+          }
+        });
+        peer.on('connection', c => { if (!conn) { conn = c; bindConn(); } });
+      };
+      s.onerror = () => { netMsg.textContent = 'Не удалось загрузить сетевой модуль. Проверьте интернет.'; };
+      document.body.appendChild(s);
+    }
+
+    function bindConn() {
+      conn.on('open', () => {
+        st.online = true; st.p1 = newGym(0, mySkin); st.p2 = newGym(0, op.skin);
+        document.getElementById('p2Tag').style.display = 'block';
+        menu.style.display = 'none';
+      });
+      conn.on('data', d => {
+        if (!guest && d.in) { Object.assign(op, d.in); st.p2.skin = d.in.skin ?? 3; }
+        if (guest && d.st) Object.assign(st, d.st);
+      });
+    }
+
+    if (guest) { linkBox.style.display = 'flex'; loadNet(); }
+
+    function step(p, inp, isMe) {
+      const len = 46, jump = inp.j && !inp.jp; inp.jp = inp.j;
+      const dt = (inp.s && p.bar === null) ? 0.42 : 1;
+      if (p.cd > 0) p.cd--;
+
+      if (p.bar !== null) {
+        const b = bars[p.bar];
+        p.aVel += -0.012 * Math.sin(p.ang);
+        if (inp.l) p.aVel -= 0.0055;
+        if (inp.r) p.aVel += 0.0055;
+        p.aVel *= 0.993; p.ang += p.aVel;
+        p.x = b.x + Math.sin(p.ang) * len; p.y = b.y + Math.cos(p.ang) * len;
+        p.rot = -p.ang; p.tuck = 0;
+        if (isMe) document.getElementById('comboTag').style.display = 'none';
+
+        if (jump) {
+          const spd = p.aVel * len * 1.48;
+          p.vx = Math.cos(p.ang) * spd; p.vy = -Math.sin(p.ang) * spd - 2.7;
+          p.spin = p.aVel * 1.25; p.flips = 0; p.bar = null; p.cd = 14;
+        }
+      } else {
+        p.vy += 0.25 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.tuck = inp.t ? 1 : 0;
+        const tSpin = p.tuck ? 0.19 : 0.05;
+        if (inp.l) p.spin = -tSpin; else if (inp.r) p.spin = tSpin; else p.spin *= p.tuck ? 0.98 : 0.92;
+        p.rot += p.spin * dt; p.flips += Math.abs(p.spin * dt);
+
+        const fCount = Math.floor(p.flips / 5.6);
+        if (isMe && fCount > 0) {
+          const ct = document.getElementById('comboTag');
+          ct.style.display = 'block'; ct.textContent = 'САЛЬТО x' + fCount;
+        }
+
+        if (p.cd === 0) {
+          for (let i = 0; i < bars.length; i++) {
+            const b = bars[i];
+            if (Math.hypot(p.x - b.x, p.y - b.y) < 38) {
+              if (i > 0) p.score += 10 + fCount * 20;
+              p.bar = i; p.ang = Math.atan2(p.x - b.x, p.y - b.y);
+              p.aVel = (p.vx * Math.cos(p.ang) - p.vy * Math.sin(p.ang)) / len;
+              p.flips = 0; break;
+            }
+          }
+        }
+
+        if (p.y > cvs.height - 95) {
+          let near = 0;
+          for (let i = 0; i < bars.length; i++) if (bars[i].x <= p.x + 50) near = i;
+          const sc = p.score, sk = p.skin; Object.assign(p, newGym(near, sk)); p.score = sc;
+        }
+      }
+    }
+
+    function drawGym(p, camX) {
+      const sk = SKINS[p.skin] || SKINS, sx = p.x - camX;
+      if (p.bar !== null) {
+        const b = bars[p.bar];
+        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(b.x - camX, b.y); ctx.lineTo(sx, p.y); ctx.stroke();
+      }
+      ctx.save(); ctx.translate(sx, p.y); ctx.rotate(p.rot);
+      ctx.strokeStyle = sk.body; ctx.fillStyle = sk.head; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, -16, 6, 0, 7); ctx.fill();
+      ctx.fillStyle = sk.band; ctx.fillRect(-6, -19, 12, 3);
+      ctx.beginPath(); ctx.moveTo(0, -10);
+      if (p.tuck) { ctx.lineTo(7, 2); ctx.lineTo(-5, 9); ctx.lineTo(4, 15); }
+      else { ctx.lineTo(0, 12); ctx.lineTo(-3, 28); ctx.moveTo(0, 12); ctx.lineTo(4, 28); }
+      ctx.stroke(); ctx.restore();
+    }
+
+    function loop() {
+      my.skin = mySkin;
+      if (!guest) {
+        step(st.p1, my, true);
+        if (st.online) step(st.p2, op, false);
+        if (conn?.open) conn.send({ st });
+      } else if (conn?.open) conn.send({ in: my });
+
+      document.getElementById('s1').textContent = guest ? st.p2.score : st.p1.score;
+      document.getElementById('s2').textContent = guest ? st.p1.score : st.p2.score;
+
+      const me = guest ? st.p2 : st.p1, camX = Math.max(0, me.x - cvs.width * 0.28), floorY = cvs.height - 90;
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, cvs.width, cvs.height);
+      ctx.fillStyle = '#1d4ed8'; ctx.fillRect(0, floorY, cvs.width, cvs.height - floorY);
+      ctx.fillStyle = '#3b82f6'; ctx.fillRect(0, floorY, cvs.width, 5);
+
+      bars.forEach(b => {
+        const bx = b.x - camX;
+        if (bx < -40 || bx > cvs.width + 40) return;
+        ctx.strokeStyle = '#475569'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(bx, b.y); ctx.lineTo(bx, floorY); ctx.stroke();
+        ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(bx, b.y, 7, 0, 7); ctx.fill();
+      });
+
+      if (st.online) drawGym(guest ? st.p1 : st.p2, camX);
+      drawGym(me, camX);
+      requestAnimationFrame(loop);
+    }
+
+    const keys = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowDown: 't', KeyS: 't', ShiftLeft: 's', Space: 'j', ArrowUp: 'j' };
+    onkeydown = e => { if (keys[e.code]) { e.preventDefault(); my[keys[e.code]] = 1; } };
+    onkeyup = e => { if (keys[e.code]) my[keys[e.code]] = 0; };
+    document.querySelectorAll('[data-k]').forEach(el => {
+      const k = el.dataset.k;
+      el.ontouchstart = el.onmousedown = e => { e.preventDefault(); my[k] = 1; };
+      el.ontouchend = el.onmouseup = el.onmouseleave = () => { my[k] = 0; };
+    });
+
+    loop();
+  </script>
+</body>
+</html>
